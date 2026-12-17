@@ -125,7 +125,7 @@
   </section>
 
   <footer>
-    v<span id="ver">1.0.0</span> ・ 入れたファイルはこのパソコンの中だけで読み、どこにも送りません。
+    v<span id="ver">1.0.1</span> ・ 入れたファイルはこのパソコンの中だけで読み、どこにも送りません。
   </footer>
 </main>
 
@@ -242,7 +242,13 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   const isHeadingText = s => s.length <= 50 && /^(第\s*[0-9０-９一二三四五六七八九十]+\s*[章節編]|[0-9０-９]+(?:[.．][0-9０-９]+){0,3}[\s　.．）)]\S)/.test(s);
   function wordUnit(f, text, page, approx, heading, inTable) {
     const t = text.replace(/\t/g, ' ');
-    return { f, page, approx, sub: heading && heading !== t.slice(0, 40) ? heading : '', text: t, lines: [{ text: t, off: 0 }], inTable };
+    const lines = []; let off = 0;
+    for (const seg of text.split('\t')) {
+      const lead = seg.length - seg.replace(/^[ \u3000]+/, '').length;
+      if (seg.trim()) lines.push({ text: seg.slice(lead).replace(/[ \u3000]+$/, ''), off: off + lead });
+      off += seg.length + 1;
+    }
+    return { f, page, approx, sub: heading && heading !== t.slice(0, 40) ? heading : '', text: t, lines, inTable };
   }
 
   // Word（.docx）
@@ -368,17 +374,24 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   // 1 ページの文字を行に分ける
   function pageLines(items) {
     const lines = []; let cur = '', last = null;
-    const flush = () => { const t = cur.replace(/[\s　]+/g, ' ').trim(); if (t) lines.push(t); cur = ''; last = null; };
+    const flush = () => { const t = cur.replace(/[ \u3000\r\n]+/g, ' ').replace(/ *\t[ \t]*/g, '\t').replace(/^\s+|\s+$/g, ''); if (t) lines.push(t); cur = ''; last = null; };
     for (const it of items) {
       if (typeof it.str !== 'string') continue;
       if (!it.str) { if (it.hasEOL) flush(); continue; }
       const x = it.transform[4], y = it.transform[5], h = Math.abs(it.transform[3]) || it.height || 10;
+      // 空白だけの文字：幅が広ければ（表の欄・図と横の図の名前のあいだ）区切り
+      if (/^[\s　]+$/.test(it.str)) {
+        if (last && Math.abs(y - last.y) < h * 0.5) { cur += (it.width || 0) > h * 1.5 ? '\t' : ' '; last = { x, y, w: it.width || 0 }; }
+        if (it.hasEOL) flush();
+        continue;
+      }
       if (last) {
         if (Math.abs(y - last.y) >= h * 0.5) flush();
         else {
           const gap = x - (last.x + last.w);
           const cjk = /[^\x00-\x7F]$/.test(cur) && /^[^\x00-\x7F]/.test(it.str);
-          if (gap > h * (cjk ? 1.2 : 0.3) || gap < -h * 2) cur += ' ';
+          if (gap > h * 1.5 || gap < -h * 2) cur += '\t';   // 大きくあいている：図の中の文字と横の図の名前、表の欄など
+          else if (gap > h * (cjk ? 1.2 : 0.3)) cur += ' ';
         }
       }
       cur += it.str;
@@ -440,11 +453,11 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     cleanPages(pages);
     for (const p of pages) {
       let text = ''; const lines = [];
-      for (const l of p.lines) {
-        if (text && /[A-Za-z0-9]$/.test(text) && /^[A-Za-z0-9]/.test(l)) text += ' ';
-        lines.push({ text: l, off: text.length });
-        text += l;
-      }
+      for (const l of p.lines) l.split('\t').forEach((seg, k) => {
+        if (text && (k > 0 || /[A-Za-z0-9]$/.test(text) && /^[A-Za-z0-9]/.test(seg))) text += ' ';
+        lines.push({ text: seg, off: text.length });
+        text += seg;
+      });
       if (text) f.units.push({ f, page: p.page, approx: false, sub: '', text, lines });
     }
     f.info = `${fmtN(doc.numPages)} ページ`;
@@ -459,9 +472,11 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   const LBL = '(図|表|写真)';
   // 行の頭にある「図-1.1 ○○図」（図の名前）
   const CAP_RE = new RegExp(`^${SP}${LBL}(${SP}${DSH}?${SP})(${NUMS})(?![0-9０-９])`);
-  const CAP_IN = new RegExp(`(?<=^|[ \\t\\u3000])${LBL}(${SP}${DSH}?${SP})(${NUMS})(?![0-9０-９])`, 'g');
-  // 文の中の「図-1.1 に示す」など（前が漢字・カタカナのときは別の言葉）
-  const REF_RE = new RegExp(`(?<![\\u4E00-\\u9FFF\\u3005\\u30A1-\\u30FA\\u30FC])${LBL}(${SP}${DSH}?${SP})(${NUMS})(?![0-9０-９])`, 'g');
+  const OPEN = /^[【［\[〈＜<《]/;
+  const CAP_IN = new RegExp(`(?<=^|[ \\t\\u3000]|^[【［\\[〈＜<《])${LBL}(${SP}${DSH}?${SP})(${NUMS})(?![0-9０-９])`, 'g');
+  // 文の中の「図-1.1 に示す」など（前が漢字・カタカナのときは別の言葉。ただし行の頭なら前の行の字とはつながっていない）
+  const REF_RE = new RegExp(`${LBL}(${SP}${DSH}?${SP})(${NUMS})(?![0-9０-９])`, 'g');
+  const WORD_CHAR = /[\u4E00-\u9FFF\u3005\u30A1-\u30FA\u30FC]/;
   const REF_AFTER = /^(?:に|の|を|で|は|が|と|も|へ|や|から|より|まで|参照|、|。|，|．|,|）|\)|～|〜|及び|および|ほか|等|など)/;
   const CONT = /つづき|続き|その[0-9０-９一二三四五六七八九十]|[（(][0-9０-９]+\s*[/／]\s*[0-9０-９]+[)）]|^[（(][0-9０-９a-zａ-ｚA-ZＡ-Ｚア-ンｱ-ﾝ]{1,2}[)）]/;
   function parseNum(raw) {
@@ -557,18 +572,23 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     for (const u of U) for (const ln of u.lines) {
       // 図の名前は行の頭。横に並んだ図は「図－1 ○○ 図－2 ○○」と 1 行になるので、2 つ目以降も見る
       const ms = [...ln.text.matchAll(CAP_IN)];
-      if (!ms.length || ms[0].index !== 0) continue;
+      const br = OPEN.test(ln.text);
+      if (!ms.length || ms[0].index !== (br ? 1 : 0)) continue;
       for (let j = 0; j < ms.length; j++) {
         const m = ms[j], end = j + 1 < ms.length ? ms[j + 1].index : ln.text.length;
         const seg = ln.text.slice(m.index, end);
-        const rest = ln.text.slice(m.index + m[0].length, end).replace(/^[ \t　]+/, '');
-        if (REF_AFTER.test(rest) || seg.length > 80 || /。./.test(seg)) { if (j === 0) break; continue; }
+        let rest = ln.text.slice(m.index + m[0].length, end);
+        if (j === 0 && br) rest = rest.replace(/^[ \t\u3000]*[】］\]〉＞>》]/, '');
+        rest = rest.replace(/^[ \t\u3000]+/, '');
+        // 「。」は（ ）の中（出典など）と最後なら図の名前にあってもよい
+        if (REF_AFTER.test(rest) || seg.length > 80 || /。./.test(seg.replace(/[（(][^（）()]*[)）]/g, ''))) { if (j === 0) break; continue; }
         const c = Object.assign(place(u, ln.off + m.index, m[0].length), { lab: m[1], sep1: sep1Of(m[2]), cont: CONT.test(rest) }, parseNum(m[3]));
         caps.push(c); capAt.add(u.g + ':' + c.i);
       }
     }
     scan(REF_RE, (u, m) => {
       if (capAt.has(u.g + ':' + m.index)) return;
+      if (m.index > 0 && WORD_CHAR.test(u.text[m.index - 1]) && !u.lines.some(l => l.off === m.index)) return;
       refs.push(Object.assign(place(u, m.index, m[0].length), { lab: m[1], sep1: sep1Of(m[2]) }, parseNum(m[3])));
     });
     const groups = new Map();
