@@ -1,0 +1,861 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>報告書チェック</title>
+<meta name="description" content="報告書（Word・PDF）を入れると、図表番号の抜け・書きまちがい・書き方のまざり（表記ゆれ）をまとめて探します。照査の手伝い。">
+<style>
+  :root {
+    --bg: #f5f7fa; --card: #ffffff; --text: #1f2933; --sub: #52606d; --muted: #7b8794; --line: #d9e2ec;
+    --accent: #1f4e79; --accent-2: #2e75b6; --soft: #eef3f9; --warn-bg: #fff4d6; --warn-line: #e0b84c;
+    --ok: #1d7a3e; --ng: #b42318; --mark: #ffe58a;
+    --c-num: #2e75b6; --c-typo: #c2410c; --c-yure: #6d28d9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12161c; --card: #1b2129; --text: #e6eaef; --sub: #a6b0bb; --muted: #8592a0; --line: #2c3540;
+      --accent: #8cb8e6; --accent-2: #5b9bd8; --soft: #222b36; --warn-bg: #2e2816; --warn-line: #a9862c;
+      --ok: #6fcf8f; --ng: #ff8a80; --mark: #6b5a12;
+      --c-num: #5b9bd8; --c-typo: #f08a4b; --c-yure: #a78bfa;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12161c; --card: #1b2129; --text: #e6eaef; --sub: #a6b0bb; --muted: #8592a0; --line: #2c3540;
+    --accent: #8cb8e6; --accent-2: #5b9bd8; --soft: #222b36; --warn-bg: #2e2816; --warn-line: #a9862c;
+    --ok: #6fcf8f; --ng: #ff8a80; --mark: #6b5a12;
+    --c-num: #5b9bd8; --c-typo: #f08a4b; --c-yure: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.7;
+         font-family: "游ゴシック", "Yu Gothic", "Meiryo", "Hiragino Sans", sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; padding: 28px 16px 56px; }
+  h1 { margin: 0; font-size: 1.7rem; color: var(--accent); }
+  .lead { margin: 4px 0 20px; color: var(--sub); }
+  .example { background: var(--soft); border-radius: 10px; padding: 10px 14px; margin: 0 0 20px; font-size: .95rem; }
+  .ex-arrow { color: var(--accent-2); font-weight: bold; margin: 0 4px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin-bottom: 20px; }
+  .card h2 { margin: 0 0 10px; font-size: 1.1rem; display: flex; align-items: center; gap: 8px; }
+  .num { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-2); color: #fff;
+         align-items: center; justify-content: center; font-size: .9rem; flex: none; }
+  .drop { border: 2px dashed var(--accent-2); border-radius: 12px; background: var(--soft); padding: 22px 16px; text-align: center;
+          cursor: pointer; transition: background .15s; }
+  .drop.over { background: color-mix(in srgb, var(--accent-2) 18%, var(--soft)); }
+  .drop strong { color: var(--accent); font-size: 1.05rem; }
+  .drop p { margin: 4px 0 0; color: var(--sub); font-size: .88rem; }
+  .status { margin: 8px 0 0; font-size: .9rem; color: var(--sub); min-height: 1.2em; }
+  button { font: inherit; font-weight: bold; border-radius: 8px; padding: 7px 14px; cursor: pointer;
+           border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  button.primary { background: var(--accent-2); border-color: var(--accent-2); color: #fff; }
+  button:focus-visible, .drop:focus-visible, summary:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent-2) 55%, transparent); outline-offset: 1px; }
+  .row-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+  .empty { color: var(--sub); text-align: center; padding: 14px 0; margin: 0; }
+  .icon-btn { border: none; background: none; padding: 2px 6px; color: var(--sub); font-weight: normal; }
+  .icon-btn:hover { color: var(--ng); }
+
+  .files { margin-top: 10px; border-top: 1px solid var(--line); max-height: 240px; overflow-y: auto; }
+  .file { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 4px 2px;
+          border-bottom: 1px solid var(--line); font-size: .9rem; }
+  .file .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file .info { color: var(--sub); font-size: .8rem; white-space: nowrap; text-align: right; }
+  .file .info.warn { color: var(--ng); white-space: normal; }
+  .st { font-weight: bold; text-align: center; }
+  .st.ok { color: var(--ok); } .st.warn { color: var(--warn-line); } .st.ng { color: var(--ng); } .st.wait { color: var(--muted); }
+
+  .summary { font-size: 1.05rem; margin: 0; }
+  .summary b { font-size: 1.5rem; color: var(--accent); }
+  .note { color: var(--sub); font-size: .85rem; margin: 2px 0 10px; }
+  .sec { margin-top: 22px; }
+  .sec > h3 { margin: 0 0 4px; font-size: 1.02rem; padding: 4px 0; border-bottom: 2px solid var(--sec-c); display: flex; gap: 8px; align-items: baseline; }
+  .sec > h3 span { color: var(--sub); font-size: .85rem; font-weight: normal; }
+  .sec.num-sec { --sec-c: var(--c-num); } .sec.typo-sec { --sec-c: var(--c-typo); } .sec.yure-sec { --sec-c: var(--c-yure); }
+  .item { border-left: 4px solid var(--sec-c); background: var(--soft); border-radius: 0 8px 8px 0; padding: 8px 12px; margin: 10px 0; }
+  .item-t { font-weight: bold; word-break: break-all; }
+  .item-s { color: var(--sub); font-size: .84rem; }
+  .pl { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 10px; padding: 5px 0; border-top: 1px dashed var(--line); font-size: .9rem; }
+  .pl:first-child { border-top: none; }
+  .pls { margin-top: 4px; }
+  .pl .loc { font-size: .84rem; color: var(--sub); word-break: break-all; }
+  .pl .loc b { color: var(--text); font-weight: normal; display: block; }
+  .pl .ctx { word-break: break-all; }
+  .pl .fix { display: block; color: var(--sub); font-size: .8rem; }
+  .ctx mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1px; }
+  details { margin-top: 4px; }
+  summary { cursor: pointer; color: var(--accent-2); font-size: .88rem; }
+  .more { color: var(--sub); font-size: .84rem; margin: 4px 0 0; }
+  footer { margin-top: 8px; color: var(--sub); font-size: .85rem; }
+  @media (max-width: 640px) {
+    h1 { font-size: 1.4rem; }
+    .pl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  }
+  @media print {
+    body { background: #fff; color: #000; }
+    .drop, .row-btns, .icon-btn, footer, .status, #pickCard { display: none !important; }
+    details { display: block; } details > summary { display: none; }
+    .item { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>報告書チェック</h1>
+  <p class="lead">報告書を出す前の<b>照査（チェック）</b>で、見落としやすい所をまとめて探します。</p>
+  <div class="example">
+    <b>たとえば</b>　報告書の Word を入れる
+    <span class="ex-arrow">→</span> 「図-2.3」の抜け、「堀削」（正しくは掘削）、「行う」と「行なう」のまざり などを全部出します。
+  </div>
+
+  <section class="card" id="pickCard">
+    <h2><span class="num">1</span>報告書を入れる</h2>
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="報告書のファイルを選ぶ">
+      <strong>ここに報告書のファイルをドラッグ</strong>
+      <p>Word・PDF（章ごとに分かれていても、まとめて入れて OK）</p>
+    </div>
+    <input type="file" id="file" multiple hidden accept=".docx,.docm,.doc,.pdf">
+    <p class="status" id="status" aria-live="polite"></p>
+    <div class="files" id="files" hidden></div>
+    <div class="row-btns" id="fileBtns" hidden>
+      <button type="button" id="clearFiles">全部外す</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="num">2</span>直す所</h2>
+    <div id="result"><p class="empty">1 に報告書を入れると、ここに出ます。</p></div>
+  </section>
+
+  <footer>
+    v<span id="ver">1.0.0</span> ・ 入れたファイルはこのパソコンの中だけで読み、どこにも送りません。
+  </footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script id="pdfWorkerSrc" type="text/plain" data-src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script id="cmapData" type="application/json" data-src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/">{}</script>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtN = n => n.toLocaleString('ja-JP');
+  // 全角の英数字・記号を半角に（³ や ㎥ はそのまま）
+  const fold = s => s.replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/　/g, ' ');
+  const byName = (a, b) => a.path.localeCompare(b.path, 'ja', { numeric: true });
+
+  const state = { files: [], items: [] };   // files: { id, name, path, size, ext, st, info, units: [] }
+  let nextId = 1;
+  const EXT = { docx: 'Word', docm: 'Word', doc: 'Word', pdf: 'PDF' };
+  const extOf = n => { const m = /\.([^.]+)$/.exec(n); return m ? m[1].toLowerCase() : ''; };
+
+  // ---------- 読む ----------
+  // unit：{ f, page, approx, sub, text, lines: [{ text, off }] }
+  // Word は 1 段落が 1 つ、PDF は 1 ページが 1 つ（lines は行ごと）
+
+  // 目次の行（タブや点線のあとにページ番号）
+  const TOC_LINE = /(?:\t|[.．…‥・･]{4,})[\s.．…‥・･]*[資参付]?[0-9０-９]+(?:\s*[-－‐ー]\s*[0-9０-９]+)?\s*$/;
+  const isHeadingText = s => s.length <= 50 && /^(第\s*[0-9０-９一二三四五六七八九十]+\s*[章節編]|[0-9０-９]+(?:[.．][0-9０-９]+){0,3}[\s　.．）)]\S)/.test(s);
+  function wordUnit(f, text, page, approx, heading, inTable) {
+    const t = text.replace(/\t/g, ' ');
+    return { f, page, approx, sub: heading && heading !== t.slice(0, 40) ? heading : '', text: t, lines: [{ text: t, off: 0 }], inTable };
+  }
+
+  // Word（.docx）
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const parseXml = s => new DOMParser().parseFromString(s, 'application/xml');
+  async function readDocx(f, file) {
+    const zip = await JSZip.loadAsync(await file.arrayBuffer());
+    const main = zip.file('word/document.xml');
+    if (!main) throw new Error('Word の中身が見つかりません');
+    const headStyles = new Set(), tocStyles = new Set();
+    const stx = zip.file('word/styles.xml');
+    if (stx) {
+      const sd = parseXml(await stx.async('string'));
+      for (const st of sd.getElementsByTagNameNS(W, 'style')) {
+        const id = st.getAttributeNS(W, 'styleId');
+        const nm = st.getElementsByTagNameNS(W, 'name')[0]?.getAttributeNS(W, 'val') || '';
+        if (/^(toc\b|table of figures|目次|図表目次)/i.test(nm)) tocStyles.add(id);
+        else if (/heading|見出し/i.test(nm) || st.getElementsByTagNameNS(W, 'outlineLvl').length) headStyles.add(id);
+      }
+    }
+    const doc = parseXml(await main.async('string'));
+    const hasRendered = doc.getElementsByTagNameNS(W, 'lastRenderedPageBreak').length > 0;
+    let page = 1, heading = '';
+    for (const p of doc.getElementsByTagNameNS(W, 'p')) {
+      let skip = false, inTable = false;
+      for (let a = p.parentNode; a && a.nodeType === 1; a = a.parentNode) {
+        if (a.localName === 'Fallback') { skip = true; break; }
+        if (a.localName === 'tbl') inTable = true;
+      }
+      if (skip) continue;
+      let text = '', pageAt = page;
+      const walk = node => {
+        for (let c = node.firstChild; c; c = c.nextSibling) {
+          if (c.nodeType !== 1) continue;
+          const ln = c.localName;
+          if (ln === 'p' || ln === 'Fallback' || ln === 'pPr' || ln === 'rPr' || ln === 'instrText' || ln === 'delText' || ln === 'moveFrom') continue;
+          if (ln === 't') text += c.textContent;
+          else if (ln === 'tab') text += '\t';
+          else if (ln === 'noBreakHyphen') text += '-';
+          else if (ln === 'br' || ln === 'cr') {
+            if (c.getAttributeNS(W, 'type') === 'page') { page++; if (!text.trim()) pageAt = page; }
+            text += ' ';
+          } else if (ln === 'lastRenderedPageBreak') { page++; if (!text.trim()) pageAt = page; }
+          else walk(c);
+        }
+      };
+      walk(p);
+      const pPr = p.getElementsByTagNameNS(W, 'pPr')[0];
+      const styleId = pPr?.getElementsByTagNameNS(W, 'pStyle')[0]?.getAttributeNS(W, 'val') || '';
+      const t = text.replace(/^[\s　]+|[\s　]+$/g, '');
+      if (!t) continue;
+      if (tocStyles.has(styleId) || TOC_LINE.test(t)) continue;   // 目次は見出しの写しなので飛ばす
+      if (!inTable && (headStyles.has(styleId) || pPr?.getElementsByTagNameNS(W, 'outlineLvl').length || isHeadingText(t))) heading = t.slice(0, 40);
+      f.units.push(wordUnit(f, t, hasRendered ? pageAt : 0, true, heading, inTable));
+    }
+    f.info = hasRendered ? `約 ${fmtN(page)} ページ` : `${fmtN(f.units.length)} 段落`;
+  }
+
+  // Word（.doc 旧形式）：ピーステーブルから文字を取り出す
+  async function readDoc(f, file) {
+    const cfb = XLSX.CFB.read(new Uint8Array(await file.arrayBuffer()), { type: 'array' });
+    const wd = XLSX.CFB.find(cfb, 'WordDocument');
+    if (!wd) throw new Error('Word の中身が見つかりません');
+    const w = Uint8Array.from(wd.content);
+    const dv = new DataView(w.buffer);
+    const flags = dv.getUint16(0x0A, true);
+    if (flags & 0x0100) throw new Error('パスワード付きの Word は読めません');
+    const tbl = XLSX.CFB.find(cfb, (flags & 0x0200) ? '1Table' : '0Table');
+    if (!tbl) throw new Error('古すぎる Word です。.docx で保存し直してください');
+    const t = Uint8Array.from(tbl.content);
+    const tv = new DataView(t.buffer);
+    const fcClx = dv.getUint32(0x1A2, true), lcbClx = dv.getUint32(0x1A6, true);
+    let pos = fcClx; const end = fcClx + lcbClx;
+    while (pos < end && t[pos] === 1) pos += 3 + tv.getUint16(pos + 1, true);
+    if (t[pos] !== 2) throw new Error('Word の文字の場所が読めません');
+    const lcb = tv.getUint32(pos + 1, true); const plc = pos + 5;
+    const n = (lcb - 4) / 12;
+    let raw = '';
+    const d1252 = new TextDecoder('windows-1252'), d16 = new TextDecoder('utf-16le');
+    for (let i = 0; i < n; i++) {
+      const cp0 = tv.getUint32(plc + i * 4, true), cp1 = tv.getUint32(plc + (i + 1) * 4, true);
+      let fc = tv.getUint32(plc + (n + 1) * 4 + i * 8 + 2, true);
+      const comp = (fc & 0x40000000) !== 0; fc &= 0x3FFFFFFF;
+      const len = cp1 - cp0;
+      raw += comp ? d1252.decode(w.subarray(fc / 2, fc / 2 + len)) : d16.decode(w.subarray(fc, fc + len * 2));
+    }
+    // フィールドの命令部分（\x13…\x14）は捨て、結果だけ残す
+    let txt = ''; const mode = [];
+    for (const c of raw) {
+      if (c === '\x13') { mode.push(true); continue; }
+      if (c === '\x14') { if (mode.length) mode[mode.length - 1] = false; continue; }
+      if (c === '\x15') { mode.pop(); continue; }
+      if (mode.length && mode[mode.length - 1]) continue;
+      txt += c;
+    }
+    let heading = '';
+    for (const para of txt.split(/[\r\x07\x0c]/)) {
+      const s = para.replace(/[\x00-\x08\x0b\x0e-\x1f]/g, ' ').replace(/^[\s　]+|[\s　]+$/g, '');
+      if (!s || TOC_LINE.test(s)) continue;
+      if (isHeadingText(s)) heading = s.slice(0, 40);
+      f.units.push(wordUnit(f, s, 0, false, heading, false));
+    }
+    f.info = `${fmtN(f.units.length)} 段落`;
+  }
+
+  // PDF（pdf.js）
+  let pdfReady = false;
+  class CMapReader {
+    async fetch({ name }) {
+      const el = $('cmapData');
+      let data = {};
+      try { data = JSON.parse(el.textContent || '{}'); } catch (e) { }
+      if (data[name]) {
+        const bin = atob(data[name]); const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        return { cMapData: u8, compressionType: 1 };
+      }
+      const res = await fetch(el.dataset.src + name + '.bcmap');
+      if (!res.ok) throw new Error('CMap ' + name);
+      return { cMapData: new Uint8Array(await res.arrayBuffer()), compressionType: 1 };
+    }
+  }
+  // 1 ページの文字を行に分ける
+  function pageLines(items) {
+    const lines = []; let cur = '', last = null;
+    const flush = () => { const t = cur.replace(/[\s　]+/g, ' ').trim(); if (t) lines.push(t); cur = ''; last = null; };
+    for (const it of items) {
+      if (typeof it.str !== 'string') continue;
+      if (!it.str) { if (it.hasEOL) flush(); continue; }
+      const x = it.transform[4], y = it.transform[5], h = Math.abs(it.transform[3]) || it.height || 10;
+      if (last) {
+        if (Math.abs(y - last.y) >= h * 0.5) flush();
+        else {
+          const gap = x - (last.x + last.w);
+          const cjk = /[^\x00-\x7F]$/.test(cur) && /^[^\x00-\x7F]/.test(it.str);
+          if (gap > h * (cjk ? 1.2 : 0.3) || gap < -h * 2) cur += ' ';
+        }
+      }
+      cur += it.str;
+      last = { x, y, w: it.width || 0 };
+      if (it.hasEOL) flush();
+    }
+    flush();
+    return lines;
+  }
+  const PAGE_NO = /^[-－‐ー―(（\s]*(?:[資参付]料?\s*[-－‐ー]?\s*)?[0-9０-９]+(?:\s*[-－‐ー.．]\s*[0-9０-９]+)?[-－‐ー―)）\s]*$/;
+  // どのページにも出る上・下の行（ヘッダー・フッター）とページ番号、目次の行を外す
+  function cleanPages(pages) {
+    const N = pages.length;
+    const keyOf = s => s.replace(/[0-9０-９]+/g, '#').replace(/\s+/g, '');
+    const edge = L => [...new Set([0, 1, L.length - 2, L.length - 1])].filter(i => i >= 0 && i < L.length);
+    const cnt = new Map();
+    for (const p of pages) {
+      const ks = new Set(edge(p.lines).map(i => keyOf(p.lines[i])));
+      for (const k of ks) cnt.set(k, (cnt.get(k) || 0) + 1);
+    }
+    const lim = Math.max(3, N * 0.3);
+    for (const p of pages) {
+      const L = p.lines, drop = new Set();
+      for (const i of edge(L)) {
+        if (PAGE_NO.test(L[i])) drop.add(i);
+        else if (N >= 3 && cnt.get(keyOf(L[i])) >= lim && !CAP_RE.test(L[i])) drop.add(i);
+      }
+      const isToc = L.some(l => /目\s*次/.test(l));
+      L.forEach((l, i) => {
+        if (/[.．…‥・･]{4,}[\s.．…‥・･]*\S{0,8}$/.test(l)) drop.add(i);
+        else if (isToc && /\s[資参付]?[0-9０-９]+(?:\s*[-－‐ー]\s*[0-9０-９]+)?$/.test(l)) drop.add(i);
+      });
+      p.lines = L.filter((_, i) => !drop.has(i));
+    }
+  }
+  async function readPdf(f, file, onProg) {
+    if (!pdfReady) {
+      const ws = $('pdfWorkerSrc');
+      pdfjsLib.GlobalWorkerOptions.workerSrc = ws.textContent.trim()
+        ? URL.createObjectURL(new Blob([ws.textContent], { type: 'text/javascript' })) : ws.dataset.src;
+      pdfReady = true;
+    }
+    let doc;
+    try {
+      doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), CMapReaderFactory: CMapReader, useWorkerFetch: false, isEvalSupported: false }).promise;
+    } catch (e) {
+      if (e && e.name === 'PasswordException') throw new Error('パスワード付きの PDF は読めません');
+      throw e;
+    }
+    const pages = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      onProg(`${i}/${doc.numPages} ページ`);
+      const p = await doc.getPage(i);
+      const tc = await p.getTextContent();
+      pages.push({ page: i, lines: pageLines(tc.items) });
+      p.cleanup();
+    }
+    const blank = pages.filter(p => p.lines.join('').replace(/\s/g, '').length < 3).length;
+    cleanPages(pages);
+    for (const p of pages) {
+      let text = ''; const lines = [];
+      for (const l of p.lines) {
+        if (text && /[A-Za-z0-9]$/.test(text) && /^[A-Za-z0-9]/.test(l)) text += ' ';
+        lines.push({ text: l, off: text.length });
+        text += l;
+      }
+      if (text) f.units.push({ f, page: p.page, approx: false, sub: '', text, lines });
+    }
+    f.info = `${fmtN(doc.numPages)} ページ`;
+    if (blank === doc.numPages) { f.st = 'warn'; f.info = '文字が入っていません（スキャンした PDF は読めません）'; }
+    doc.destroy();
+  }
+
+  // ---------- しらべる ----------
+  const SP = '[ \\t\\u3000]*';
+  const DSH = '[-－―‐ー−‑]';
+  const NUMS = `[0-9０-９]+(?:${SP}[.．\\-－―‐ー−‑]${SP}[0-9０-９]+){0,3}`;
+  const LBL = '(図|表|写真)';
+  // 行の頭にある「図-1.1 ○○図」（図の名前）
+  const CAP_RE = new RegExp(`^${SP}${LBL}(${SP}${DSH}?${SP})(${NUMS})(?![0-9０-９])`);
+  const CAP_IN = new RegExp(`(?<=^|[ \\t\\u3000])${LBL}(${SP}${DSH}?${SP})(${NUMS})(?![0-9０-９])`, 'g');
+  // 文の中の「図-1.1 に示す」など（前が漢字・カタカナのときは別の言葉）
+  const REF_RE = new RegExp(`(?<![\\u4E00-\\u9FFF\\u3005\\u30A1-\\u30FA\\u30FC])${LBL}(${SP}${DSH}?${SP})(${NUMS})(?![0-9０-９])`, 'g');
+  const REF_AFTER = /^(?:に|の|を|で|は|が|と|も|へ|や|から|より|まで|参照|、|。|，|．|,|）|\)|～|〜|及び|および|ほか|等|など)/;
+  const CONT = /つづき|続き|その[0-9０-９一二三四五六七八九十]|[（(][0-9０-９]+\s*[/／]\s*[0-9０-９]+[)）]|^[（(][0-9０-９a-zａ-ｚA-ZＡ-Ｚア-ンｱ-ﾝ]{1,2}[)）]/;
+  function parseNum(raw) {
+    const r = raw.replace(/[ \t　]/g, '');
+    return { parts: fold(r).split(/[^0-9]+/).filter(Boolean).map(Number), seps: r.match(/[^0-9０-９]+/g) || [] };
+  }
+  const sep1Of = s => s.replace(/[ \t　]/g, '') || (s ? ' ' : '');
+  // 「図-1.4」の最後の番号を n にした書き方
+  const withLast = (raw, n) => raw.replace(/([0-9０-９]+)(?!.*[0-9０-９])/, d => /[０-９]/.test(d) ? fold(String(n)).replace(/[0-9]/g, c => String.fromCharCode(c.charCodeAt(0) + 0xFEE0)) : String(n));
+
+  // よくある書きまちがい（土木・河川）
+  const TYPOS = [
+    [/堀削/g, '掘削'], [/堀込/g, '掘込'], [/縦段/g, '縦断'], [/横段/g, '横断'], [/側点/g, '測点'], [/測溝/g, '側溝'],
+    [/護岩/g, '護岸'], [/桶管/g, '樋管'], [/桶門/g, '樋門'], [/提防/g, '堤防'], [/築提/g, '築堤'], [/越流提/g, '越流堤'],
+    [/(?<!前)提内/g, '堤内'], [/(?<!前)提外/g, '堤外'], [/提体/g, '堤体'], [/提頂/g, '堤頂'], [/提脚/g, '堤脚'], [/堰提/g, '堰堤'],
+    [/流化能力/g, '流下能力'], [/祖度/g, '粗度'], [/匂配/g, '勾配'], [/既応/g, '既往'], [/既住/g, '既往'], [/既説/g, '既設'],
+    [/既成品/g, '既製品'], [/水利計算/g, '水理計算'], [/水利模型/g, '水理模型'], [/不当流/g, '不等流'], [/橋粱/g, '橋梁'],
+    [/擁璧/g, '擁壁'], [/険討/g, '検討'], [/洪水調整(?!池)/g, '洪水調節'],
+    [/慨([略要算況])/g, s => '概' + s[1]],
+  ];
+  const RANUKI = /(見|来|出|寝|着|考え|決め|調べ|止め|受け|設け|変え|集め|求め|捉え|抑え|与え|起き|生き)れ(る|ない|ます|ません|た|て|なかっ)/g;
+
+  // 書き方がまざりやすい言葉（どれか 1 つにそろえる）
+  const HEAD = '(?<![^。\\s」）)])';   // 文の頭
+  const re = (s, fl = 'g') => new RegExp(s, fl);
+  const YURE = [
+    ['行う', [['行う', /行(?=[ういわえおっ])/g], ['行なう', /行な(?=[ういわえおっ])/g], ['おこなう', /おこな(?=[ういわえおっ])/g]]],
+    ['及び', [['及び', /及び/g], ['および', /および/g]]],
+    ['又は', [['又は', /又は/g], ['または', /または/g]]],
+    ['並びに', [['並びに', /並びに/g], ['ならびに', /ならびに/g]]],
+    ['若しくは', [['若しくは', /若しくは/g], ['もしくは', /もしくは/g]]],
+    ['ただし', [['ただし', /ただし(?![いくかけさ])/g], ['但し', /但し/g]]],
+    ['なお', [['なお、', re(HEAD + 'なお(?=[、，,])')], ['尚、', re(HEAD + '尚(?=[、，,])')]]],
+    ['したがって', [['したがって、', re(HEAD + 'したがって(?=[、，,])')], ['従って、', re(HEAD + '従って(?=[、，,])')]]],
+    ['さらに', [['さらに', /さらに/g], ['更に', /(?<![変改])更に/g]]],
+    ['すでに', [['すでに', /すでに/g], ['既に', /既に/g]]],
+    ['あらかじめ', [['あらかじめ', /あらかじめ/g], ['予め', /予め/g]]],
+    ['おおむね', [['おおむね', /おおむね/g], ['概ね', /概ね/g]]],
+    ['ほとんど', [['ほとんど', /ほとんど/g], ['殆ど', /殆ど/g]]],
+    ['すべて', [['すべて', /すべて/g], ['全て', /全て/g]]],
+    ['さまざま', [['さまざま', /さまざま/g], ['様々', /様々/g]]],
+    ['いろいろ', [['いろいろ', /いろいろ/g], ['色々', /色々/g]]],
+    ['できる', [['できる', /でき(?=[るたなまれずてよ])/g], ['出来る', /出来(?=[るたなまれずてよ])/g]]],
+    ['ください', [['ください', /くださ(?=[いる])/g], ['下さい', /下さ(?=[いる])/g]]],
+    ['いただく', [['いただく', /いただ(?=[くきけい])/g], ['頂く', /頂(?=[くきけい])/g]]],
+    ['ため', [['ため', /(?<=[ぁ-ん])ため(?=[にの、])/g], ['為', /(?<=[ぁ-ん])為(?=[にの、])/g]]],
+    ['とおり', [['とおり', /(?<=[のるた])とおり/g], ['通り', /(?<=[のるた])通り(?![抜過越道])/g]]],
+    ['ように', [['ように・ような', /(?<=[のるたな])よう(?=[にな])/g], ['様に・様な', /(?<=[のるたな])様(?=[にな])/g]]],
+    ['打合せ', [['打合せ', /打合せ/g], ['打ち合わせ', /打ち合わせ/g], ['打ち合せ', /打ち合せ/g], ['打合わせ', /打合わせ/g]]],
+    ['箇所', [['箇所', /箇所/g], ['個所', /個所/g], ['か所', /か所/g], ['ヶ所', /ヶ所/g], ['ケ所', /ケ所/g], ['ヵ所', /ヵ所/g], ['カ所', /カ所/g]]],
+    ['か月', [['か月', /(?<=[0-9０-９一二三四五六七八九十数何]\s?)か月/g], ['ヶ月', /(?<=[0-9０-９一二三四五六七八九十数何]\s?)ヶ月/g],
+              ['ケ月', /(?<=[0-9０-９一二三四五六七八九十数何]\s?)ケ月/g], ['ヵ月', /(?<=[0-9０-９一二三四五六七八九十数何]\s?)ヵ月/g],
+              ['カ月', /(?<=[0-9０-９一二三四五六七八九十数何]\s?)カ月/g], ['箇月', /(?<=[0-9０-９一二三四五六七八九十数何]\s?)箇月/g]]],
+    ['盛土', [['盛土', /盛土/g], ['盛り土', /盛り土/g]]],
+    ['切土', [['切土', /切土/g], ['切り土', /切り土/g]]],
+    ['埋戻し', [['埋戻し', /埋戻/g], ['埋め戻し', /埋め戻/g]]],
+    ['のり面', [['のり面・のり尻 など', /のり(?=[面尻肩先勾])/g], ['法面・法尻 など', /(?<!方)法(?=[面尻肩先勾])/g]]],
+    ['遊水地', [['遊水地', /遊水地/g], ['遊水池', /遊水池/g]]],
+    ['侵食', [['侵食', /侵食/g], ['浸食', /浸食/g]]],
+    ['しゅんせつ', [['しゅんせつ', /しゅんせつ/g], ['浚渫', /浚渫/g]]],
+    ['暗きょ', [['暗渠', /暗渠/g], ['暗きょ', /暗きょ/g]]],
+    ['一級河川', [['一級河川', /[一二]級河川/g], ['1級河川', /[12１２]級河川/g]]],
+    ['m3', [['m3', /(?<![A-Za-zＡ-Ｚａ-ｚ])[mｍ][3３](?![0-9０-９])/g], ['m³', /(?<![A-Za-zＡ-Ｚａ-ｚ])[mｍ]³/g], ['㎥', /㎥/g]]],
+    ['m2', [['m2', /(?<![A-Za-zＡ-Ｚａ-ｚ])[mｍ][2２](?![0-9０-９])/g], ['m²', /(?<![A-Za-zＡ-Ｚａ-ｚ])[mｍ]²/g], ['㎡', /(?<![kｋ])㎡/g]]],
+    ['km2', [['km2', /(?<![A-Za-zＡ-Ｚａ-ｚ])[kｋ][mｍ][2２](?![0-9０-９])/g], ['km²', /(?<![A-Za-zＡ-Ｚａ-ｚ])[kｋ][mｍ]²/g], ['㎢', /㎢|[kｋ]㎡/g]]],
+    ['m3/s', [['m3/s', /(?:[mｍ][3３]|[mｍ]³|㎥)\s*[/／]\s*[sｓ](?![A-Za-zａ-ｚ])/g], ['m3/sec', /(?:[mｍ][3３]|[mｍ]³|㎥)\s*[/／]\s*(?:sec|ｓｅｃ)/g], ['m3/秒', /(?:[mｍ][3３]|[mｍ]³|㎥)\s*[/／]\s*秒/g]]],
+    ['mm', [['mm', /(?<![A-Za-zＡ-Ｚａ-ｚ])[mｍ][mｍ](?![A-Za-zＡ-Ｚａ-ｚ0-9０-９²³])/g], ['㎜', /㎜/g]]],
+    ['cm', [['cm', /(?<![A-Za-zＡ-Ｚａ-ｚ])[cｃ][mｍ](?![A-Za-zＡ-Ｚａ-ｚ0-9０-９²³])/g], ['㎝', /㎝/g]]],
+    ['km', [['km', /(?<![A-Za-zＡ-Ｚａ-ｚ])[kｋ][mｍ](?![A-Za-zＡ-Ｚａ-ｚ0-9０-９²³])/g], ['㎞', /㎞/g]]],
+    ['kg', [['kg', /(?<![A-Za-zＡ-Ｚａ-ｚ])[kｋ][gｇ](?![A-Za-zＡ-Ｚａ-ｚ])/g], ['㎏', /㎏/g]]],
+    ['No.', [['No.', /(?<![A-Za-zＡ-Ｚａ-ｚ])[NＮ][oｏ][.．](?=\s?[0-9０-９])/g], ['NO.', /(?<![A-Za-zＡ-Ｚａ-ｚ])[NＮ][OＯ][.．](?=\s?[0-9０-９])/g],
+             ['No（点なし）', /(?<![A-Za-zＡ-Ｚａ-ｚ])[NＮ][oｏOＯ](?=\s?[0-9０-９])/g], ['№', /№/g]]],
+    ['読点', [['、', /、/g], ['，', /(?<=[ぁ-んァ-ヴ一-龠々）」])[，,](?![0-9０-９])/g]]],
+    ['句点', [['。', /。/g], ['．', /(?<=[ぁ-んァ-ヴ一-龠々）」])．/g]]],
+  ];
+
+  function runChecks() {
+    const files = state.files.filter(f => f.units.length).sort(byName);
+    const U = [];
+    for (const f of files) for (const u of f.units) { u.g = U.length; U.push(u); }
+    const items = [];
+    const scan = (rx, fn) => {
+      for (const u of U) {
+        rx.lastIndex = 0; let m;
+        while ((m = rx.exec(u.text))) { fn(u, m); if (!m[0].length) rx.lastIndex++; }
+      }
+    };
+    const place = (u, i, len, fix) => ({ u, i, len, fix });
+    const raw = p => p.u.text.slice(p.i, p.i + p.len);
+
+    // ---- 1 図・表・写真の番号 ----
+    const caps = [], refs = [], capAt = new Set();
+    for (const u of U) for (const ln of u.lines) {
+      // 図の名前は行の頭。横に並んだ図は「図－1 ○○ 図－2 ○○」と 1 行になるので、2 つ目以降も見る
+      const ms = [...ln.text.matchAll(CAP_IN)];
+      if (!ms.length || ms[0].index !== 0) continue;
+      for (let j = 0; j < ms.length; j++) {
+        const m = ms[j], end = j + 1 < ms.length ? ms[j + 1].index : ln.text.length;
+        const seg = ln.text.slice(m.index, end);
+        const rest = ln.text.slice(m.index + m[0].length, end).replace(/^[ \t　]+/, '');
+        if (REF_AFTER.test(rest) || seg.length > 80 || /。./.test(seg)) { if (j === 0) break; continue; }
+        const c = Object.assign(place(u, ln.off + m.index, m[0].length), { lab: m[1], sep1: sep1Of(m[2]), cont: CONT.test(rest) }, parseNum(m[3]));
+        caps.push(c); capAt.add(u.g + ':' + c.i);
+      }
+    }
+    scan(REF_RE, (u, m) => {
+      if (capAt.has(u.g + ':' + m.index)) return;
+      refs.push(Object.assign(place(u, m.index, m[0].length), { lab: m[1], sep1: sep1Of(m[2]) }, parseNum(m[3])));
+    });
+    const groups = new Map();
+    const lastN = c => c.parts[c.parts.length - 1];
+    for (const c of caps) {
+      const k = c.u.f.id + '|' + c.lab + '|' + c.parts.slice(0, -1).join('.');
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(c);
+    }
+    for (const list of groups.values()) {
+      // 「図-6.39（a）」「（つづき）」などは重なりと数えない
+      const byN = new Map(), dup = new Set();
+      for (const c of list) { if (c.cont) continue; const n = lastN(c); if (!byN.has(n)) byN.set(n, []); byN.get(n).push(c); }
+      for (const [n, cs] of byN) if (cs.length > 1) {
+        dup.add(n);
+        items.push({ sec: 'num', title: `「${raw(cs[0]).trim()}」が ${cs.length} つあります`, sub: '同じ番号の図表が重なっています。どちらかの番号を直します。', fix: `「${raw(cs[0]).trim()}」が重なっている`, places: cs });
+      }
+      let prev = null;
+      for (const c of list) {
+        const n = lastN(c);
+        if (prev && n < lastN(prev) && !dup.has(n))
+          items.push({ sec: 'num', title: `「${raw(c).trim()}」が「${raw(prev).trim()}」より後にあります`, sub: '番号の順番が逆になっています。', fix: '番号の順番が逆', places: [c] });
+        prev = c;
+      }
+      const has = new Set(list.map(lastN));
+      const max = Math.max(...has);
+      let k = 1;
+      while (k < max) {
+        if (has.has(k)) { k++; continue; }
+        let e = k; while (e + 1 < max && !has.has(e + 1)) e++;
+        const after = list.find(c => lastN(c) > e);
+        const before = [...list].reverse().find(c => lastN(c) < k);
+        const r = raw(after).trim();
+        const name = k === e ? `「${withLast(r, k)}」` : `「${withLast(r, k)}」〜「${withLast(r, e)}」`;
+        items.push({ sec: 'num', title: `${name}がありません`,
+          sub: before ? `「${raw(before).trim()}」の次が「${r}」になっています。` : `最初の番号が「${r}」になっています。`,
+          fix: `${name}がない（番号の抜け）`, places: [after] });
+        k = e + 1;
+      }
+    }
+    const capKeys = new Set(caps.map(c => c.lab + '|' + c.parts.join('.')));
+    const capDepth = new Set(caps.map(c => c.lab + '|' + c.parts.length));
+    const lost = new Map();
+    for (const r of refs) {
+      const key = r.lab + '|' + r.parts.join('.');
+      if (capKeys.has(key) || !capDepth.has(r.lab + '|' + r.parts.length)) continue;
+      if (!lost.has(key)) lost.set(key, []);
+      lost.get(key).push(r);
+    }
+    for (const [, rs] of lost) {
+      const r = raw(rs[0]).replace(/\s+$/, '');
+      items.push({ sec: 'num', title: `本文の「${r}」の${rs[0].lab}が見つかりません`, sub: '番号がちがうか、その図表が入っていません。', fix: `「${r}」の${rs[0].lab}がない`, places: rs });
+    }
+
+    // ---- 2 書きまちがいかも ----
+    for (const [rx, to] of TYPOS) {
+      const by = new Map();
+      scan(rx, (u, m) => { if (!by.has(m[0])) by.set(m[0], []); by.get(m[0]).push(place(u, m.index, m[0].length)); });
+      for (const [bad, ps] of by) {
+        const good = typeof to === 'function' ? to(bad) : to;
+        items.push({ sec: 'typo', title: `「${bad}」→「${good}」`, sub: 'よくある書きまちがいです。', fix: `「${bad}」→「${good}」`, places: ps });
+      }
+    }
+    const simple = (rx, title, sub, toFn) => {
+      const ps = [];
+      scan(rx, (u, m) => ps.push(place(u, m.index, m[0].length, `「${m[0]}」→「${toFn(m[0])}」`)));
+      if (ps.length) items.push({ sec: 'typo', title, sub, places: ps });
+    };
+    simple(RANUKI, '「ら」がぬけています（ら抜きことば）', '「見れる」→「見られる」のように直します。', s => s.replace(/れ(る|ない|ます|ません|た|て|なかっ)$/, 'られ$1'));
+    simple(/(?<!も)の{2,}|を{2,}|が{2,}|に{2,}|で{2,}|は{2,}|へ{2,}/g, '同じ字が 2 回続いています', '「をを」→「を」のように直します。', s => s[0]);
+    simple(/、、|。。|，，|、。|。、/g, '「、」「。」が続いています', '1 つにします。', s => s[s.length - 1] === '、' ? '、' : s.includes('。') ? '。' : '，');
+    simple(/[ｦ-ﾟ]+/g, '半角のカタカナがあります', '全角のカタカナに直します。', s => s.normalize('NFKC'));
+    // かっこの閉じ忘れ（「1)」のような番号のかっこは数えない）
+    {
+      const PAIR = { '（': 'p', '(': 'p', '「': 'k', '『': 'w', '【': 's', '［': 'b', '[': 'b' };
+      const CLOSE = { '）': 'p', ')': 'p', '」': 'k', '』': 'w', '】': 's', '］': 'b', ']': 'b' };
+      const NAME = { p: ['（', '）'], k: ['「', '」'], w: ['『', '』'], s: ['【', '】'], b: ['［', '］'] };
+      const ps = [];
+      for (const u of U) {
+        const st = { p: [], k: [], w: [], s: [], b: [] };
+        const t = u.text;
+        for (let i = 0; i < t.length; i++) {
+          const c = t[i];
+          if (PAIR[c]) st[PAIR[c]].push(i);
+          else if (CLOSE[c]) {
+            const k = CLOSE[c];
+            if (st[k].length) st[k].pop();
+            else if (k === 'p' && /(?:^|[^0-9０-９A-Za-zＡ-Ｚａ-ｚ])(?:[0-9０-９]{1,3}|[A-Za-zＡ-Ｚａ-ｚ]|[ァ-ヶｱ-ﾝ]|[ⅰ-ⅹⅠ-Ⅹ①-⑳])$/.test(t.slice(Math.max(0, i - 4), i))) continue;
+            else ps.push(place(u, i, 1, `「${c}」に対応する「${NAME[k][0]}」がない`));
+          }
+        }
+        for (const k in st) for (const i of st[k]) ps.push(place(u, i, 1, `「${t[i]}」を閉じる「${NAME[k][1]}」がない`));
+      }
+      if (ps.length) items.push({ sec: 'typo', title: 'かっこの閉じ忘れかも', sub: '「（」と「）」などの数が合いません。', places: ps });
+    }
+
+    // ---- 3 書き方がまざっている ----
+    const yure = (vmap, fixName) => {
+      const vs = [...vmap.entries()].filter(([, p]) => p.length).sort((a, b) => b[1].length - a[1].length);
+      if (vs.length < 2) return;
+      const sub = vs.map(([l, p]) => `「${l}」${fmtN(p.length)} か所`).join('・');
+      if (vs[0][1].length > vs[1][1].length) {
+        const others = vs.slice(1), best = vs[0][0];
+        items.push({ sec: 'yure', title: `${others.map(([l]) => `「${l}」`).join('')} → 「${best}」にそろえる`, sub,
+          places: others.flatMap(([l, p]) => p.map(x => Object.assign({}, x, { fix: `「${l}」→「${best}」` }))) });
+      } else {
+        items.push({ sec: 'yure', title: `${vs.map(([l]) => `「${l}」`).join('と')}がまざっています（どれかにそろえる）`, sub,
+          places: vs.flatMap(([l, p]) => p.map(x => Object.assign({}, x, { fix: `「${l}」（${fixName || 'どれかにそろえる'}）` }))) });
+      }
+    };
+    for (const [, vars] of YURE) {
+      const vmap = new Map();
+      for (const [label, rx] of vars) {
+        const ps = []; scan(rx, (u, m) => ps.push(place(u, m.index, m[0].length)));
+        vmap.set(label, ps);
+      }
+      yure(vmap);
+    }
+    // カタカナの言葉：「データ」と「データー」、「ボックスカルバート」と「ボックス・カルバート」
+    {
+      const by = new Map();
+      scan(/[ァ-ヺー・]+/g, (u, m) => {
+        let w = m[0], i = m.index;
+        const lead = w.match(/^[・ー]*/)[0].length; w = w.slice(lead); i += lead;
+        w = w.replace(/・+$/, '');
+        const key = w.replace(/・/g, '').replace(/ー+$/, '');
+        if (key.length < 3) return;
+        if (!by.has(key)) by.set(key, new Map());
+        const vm = by.get(key);
+        if (!vm.has(w)) vm.set(w, []);
+        vm.get(w).push(place(u, i, w.length));
+      });
+      for (const vm of by.values()) if (vm.size > 1) yure(vm);
+    }
+    // 英字の略語：「H.W.L.」と「HWL」、「T.P.」と「TP」
+    {
+      const by = new Map();
+      scan(/(?<![A-Za-zＡ-Ｚａ-ｚ])[A-ZＡ-Ｚ](?:[.．]?[A-ZＡ-Ｚ]){1,5}[.．]?(?![A-Za-zＡ-Ｚａ-ｚ])/g, (u, m) => {
+        const label = fold(m[0]);
+        const key = label.replace(/\./g, '');
+        if (key.length < 2) return;
+        if (!by.has(key)) by.set(key, new Map());
+        const vm = by.get(key);
+        if (!vm.has(label)) vm.set(label, []);
+        vm.get(label).push(place(u, m.index, m[0].length));
+      });
+      for (const vm of by.values()) if (vm.size > 1) yure(vm);
+    }
+    // 全角と半角
+    const width = (rx, half, full) => {
+      const vm = new Map([[half, []], [full, []]]);
+      scan(rx, (u, m) => vm.get(/^[\x00-\x7F]+$/.test(m[0]) ? half : full).push(place(u, m.index, m[0].length)));
+      yure(vm);
+    };
+    width(/[0-9０-９]+/g, '半角の数字（123）', '全角の数字（１２３）');
+    width(/[A-Za-zＡ-Ｚａ-ｚ]+/g, '半角の英字（ABC）', '全角の英字（ＡＢＣ）');
+    // 図表番号の書き方：「図-1.1」と「図 1-1」
+    {
+      const all = caps.concat(refs);
+      const v1 = new Map(), v2 = new Map();
+      for (const c of all) {
+        const l1 = `図${c.sep1}1`;
+        if (!v1.has(l1)) v1.set(l1, []);
+        v1.get(l1).push(c);
+        if (c.seps.length) {
+          const l2 = `1${c.seps[0]}1`;
+          if (!v2.has(l2)) v2.set(l2, []);
+          v2.get(l2).push(c);
+        }
+      }
+      for (const vm of [v1, v2]) if (vm.size > 1) yure(vm);
+    }
+    // 文の終わり：「〜である。」と「〜です。〜ます。」
+    {
+      const POL = /(ませんでした|ました|ません|ましょう|です|ます|でした|でしょう|ください)[）)」』]*$/;
+      const pol = [], pla = [];
+      for (const u of U) {
+        const t = u.text.replace(/「[^「」]*」/g, s => '□'.repeat(s.length));
+        const rx = /[^。]+。/g; let m;
+        while ((m = rx.exec(t))) {
+          const s = m[0].slice(0, -1).replace(/\s+$/, '');
+          const endAt = m.index + s.length;
+          const pm = POL.exec(s);
+          if (pm) pol.push(place(u, endAt - pm[0].length, pm[0].length));
+          else if (/[ぁ-ん][）)」』]*$/.test(s)) pla.push(place(u, Math.max(m.index, endAt - 3), Math.min(3, s.length)));
+        }
+      }
+      if (pol.length && pla.length) {
+        const sub = `「〜である。」の文 ${fmtN(pla.length)}・「〜です。〜ます。」の文 ${fmtN(pol.length)}`;
+        if (pol.length <= pla.length) items.push({ sec: 'yure', title: '「〜です。〜ます。」の文 → 「〜である。」の文にそろえる', sub, fix: '「です・ます」→「である」', places: pol });
+        else items.push({ sec: 'yure', title: '「〜である。」の文 → 「〜です。〜ます。」の文にそろえる', sub, fix: '「である」→「です・ます」', places: pla });
+      }
+    }
+
+    for (const it of items) it.places.sort((a, b) => a.u.g - b.u.g || a.i - b.i);
+    const ORDER = { num: 0, typo: 1, yure: 2 };
+    items.sort((a, b) => ORDER[a.sec] - ORDER[b.sec] || (a.sec === 'yure' ? a.places.length - b.places.length : 0));
+    return items;
+  }
+
+  // ---------- 画面 ----------
+  const SEC = { num: '図・表・写真の番号', typo: '書きまちがいかも', yure: '書き方がまざっている（表記ゆれ）' };
+  const SEC_CLS = { num: 'num-sec', typo: 'typo-sec', yure: 'yure-sec' };
+  const SHOW = 5, MAX_SHOW = 300;
+  const setStatus = s => { $('status').textContent = s; };
+  const locText = u => u.page ? `${u.page} ページ目${u.approx ? 'ごろ' : ''}` : (u.inTable ? '表の中' : '');
+  function snippet(p, html) {
+    const t = p.u.text;
+    const a = Math.max(0, p.i - 20), b = Math.min(t.length, p.i + p.len + 20);
+    const pre = (a > 0 ? '…' : '') + t.slice(a, p.i), hit = t.slice(p.i, p.i + p.len), post = t.slice(p.i + p.len, b) + (b < t.length ? '…' : '');
+    return html ? esc(pre) + '<mark>' + esc(hit) + '</mark>' + esc(post) : pre + '【' + hit + '】' + post;
+  }
+  function placeHtml(p, many, showFix) {
+    const loc = [many ? esc(p.u.f.name) : '', esc(locText(p.u)), esc(p.u.sub || '')].filter(Boolean);
+    const where = loc.length ? `<b>${loc[0]}</b>${loc.slice(1).join('<br>')}` : '';
+    return `<div class="pl"><span class="loc">${where}</span><span class="ctx">${snippet(p, true)}${showFix && p.fix ? `<span class="fix">${esc(p.fix)}</span>` : ''}</span></div>`;
+  }
+  function renderFiles() {
+    const box = $('files');
+    box.hidden = !state.files.length; $('fileBtns').hidden = !state.files.length;
+    const mark = { wait: '…', read: '…', ok: '✓', warn: '!', ng: '×' };
+    box.innerHTML = [...state.files].sort(byName).map(f => `<div class="file" data-id="${f.id}">
+      <span class="st ${f.st === 'read' ? 'wait' : f.st}">${mark[f.st]}</span>
+      <span class="nm" title="${esc(f.path)}">${esc(f.name)}</span>
+      <span class="info${f.st === 'ng' || f.st === 'warn' ? ' warn' : ''}">${esc(f.st === 'wait' || f.st === 'read' ? '読んでいます' : f.info)}</span>
+      <button type="button" class="icon-btn del" aria-label="${esc(f.name)} を外す">×</button></div>`).join('');
+  }
+  function renderResult() {
+    const box = $('result');
+    const ready = state.files.filter(f => f.units.length);
+    if (!ready.length) { box.innerHTML = `<p class="empty">${state.files.length ? '読めるファイルがありません。' : '1 に報告書を入れると、ここに出ます。'}</p>`; return; }
+    const items = state.items;
+    const total = items.reduce((s, it) => s + it.places.length, 0);
+    if (!total) {
+      box.innerHTML = '<p class="summary">直す所は<b>見つかりませんでした</b></p><p class="note">図表の番号・書きまちがい・書き方のまざりを調べました。</p>';
+      return;
+    }
+    const many = ready.length > 1;
+    let html = `<p class="summary"><b>${fmtN(total)}</b> か所 見つかりました</p>
+      <p class="note">まちがいではない所もあります。最後は目で確かめてください。</p>
+      <div class="row-btns"><button type="button" class="primary" id="saveXlsx">Excel に保存</button></div>`;
+    for (const sec of ['num', 'typo', 'yure']) {
+      const its = items.filter(it => it.sec === sec);
+      if (!its.length) continue;
+      const n = its.reduce((s, it) => s + it.places.length, 0);
+      html += `<div class="sec ${SEC_CLS[sec]}"><h3>${SEC[sec]}<span>${fmtN(n)} か所</span></h3>`;
+      for (const it of its) {
+        const ps = it.places;
+        html += `<div class="item"><div class="item-t">${esc(it.title)}</div>${it.sub ? `<div class="item-s">${esc(it.sub)}</div>` : ''}`;
+        html += `<div class="pls">${ps.slice(0, SHOW).map(p => placeHtml(p, many, sec === 'typo')).join('')}</div>`;
+        if (ps.length > SHOW) {
+          html += `<details><summary>ほか ${fmtN(ps.length - SHOW)} か所を見る</summary><div class="pls">${ps.slice(SHOW, MAX_SHOW).map(p => placeHtml(p, many, sec === 'typo')).join('')}</div>`;
+          if (ps.length > MAX_SHOW) html += `<p class="more">ここから先の ${fmtN(ps.length - MAX_SHOW)} か所は、Excel に入っています。</p>`;
+          html += '</details>';
+        }
+        html += '</div>';
+      }
+      html += '</div>';
+    }
+    box.innerHTML = html;
+  }
+  function recheck() {
+    state.items = runChecks();
+    renderResult();
+  }
+
+  // ---------- Excel に保存 ----------
+  function stamp() {
+    const d = new Date(); const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
+  }
+  function saveXlsx() {
+    const rows = [['No', '直した', '種類', '直すこと', 'ファイル', '場所', '見出し', '書いてある文（【 】が見つけた所）']];
+    let no = 0;
+    for (const it of state.items) for (const p of it.places)
+      rows.push([++no, '', SEC[it.sec].replace(/（.*$/, ''), p.fix || it.fix || it.title, p.u.f.name, locText(p.u), p.u.sub || '', snippet(p, false)]);
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols'] = [5, 7, 16, 36, 28, 14, 24, 70].map(w => ({ wch: w }));
+    ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length - 1, c: rows[0].length - 1 } }) };
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, '直す所');
+    const bad = state.files.filter(f => f.st === 'ng' || f.st === 'warn');
+    if (bad.length) {
+      const ws2 = XLSX.utils.aoa_to_sheet([['ファイル', 'わけ'], ...bad.map(f => [f.name, f.info])]);
+      ws2['!cols'] = [{ wch: 36 }, { wch: 60 }];
+      XLSX.utils.book_append_sheet(wb, ws2, '読めなかったファイル');
+    }
+    XLSX.writeFile(wb, `報告書チェック_${stamp()}.xlsx`);
+  }
+
+  // ---------- ファイルの受け取り ----------
+  let queue = Promise.resolve();
+  function addFiles(list) {
+    let added = 0, skipped = 0;
+    for (const { file, path } of [...list].sort(byName)) {
+      const ext = extOf(file.name);
+      if (/^~\$/.test(file.name) || !EXT[ext]) { skipped++; continue; }
+      if (state.files.some(x => x.path === path && x.size === file.size)) continue;
+      const f = { id: nextId++, name: file.name, path, size: file.size, ext, st: 'wait', info: '', units: [] };
+      state.files.push(f); added++;
+      queue = queue.then(() => readOne(f, file));
+    }
+    if (added) renderFiles();
+    const note = skipped ? `Word・PDF ではない ${skipped} ファイルは飛ばしました。` : '';
+    queue = queue.then(() => { setStatus(note); recheck(); });
+  }
+  async function readOne(f, file) {
+    if (!state.files.includes(f)) return;
+    f.st = 'read'; renderFiles();
+    const prog = s => setStatus(`読んでいます：${f.name}（${s}）`);
+    prog('…');
+    try {
+      if (f.ext === 'pdf') await readPdf(f, file, prog);
+      else if (f.ext === 'doc') await readDoc(f, file);
+      else await readDocx(f, file);
+      if (f.st === 'read') f.st = 'ok';
+    } catch (e) {
+      console.error(e);
+      f.st = 'ng'; f.units = [];
+      f.info = '読めませんでした：' + (e && e.message ? e.message : e);
+    }
+    renderFiles();
+  }
+  async function entriesToFiles(entries) {
+    const out = [];
+    const walk = async entry => {
+      if (entry.isFile) {
+        const file = await new Promise((res, rej) => entry.file(res, rej));
+        out.push({ file, path: entry.fullPath.replace(/^\//, '') });
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        for (;;) {
+          const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+          if (!batch.length) break;
+          for (const e of batch) await walk(e);
+        }
+      }
+    };
+    for (const e of entries) await walk(e);
+    return out;
+  }
+
+  function bind() {
+    const drop = $('drop');
+    drop.addEventListener('click', () => $('file').click());
+    drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
+    $('file').addEventListener('change', e => { addFiles([...e.target.files].map(file => ({ file, path: file.name }))); e.target.value = ''; });
+    ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, () => drop.classList.remove('over')));
+    document.addEventListener('dragover', e => e.preventDefault());
+    document.addEventListener('drop', async e => {
+      e.preventDefault();
+      drop.classList.remove('over');
+      const dt = e.dataTransfer;
+      const entries = [...(dt.items || [])].map(it => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+      if (entries.length) { setStatus('フォルダの中を見ています…'); addFiles(await entriesToFiles(entries)); }
+      else addFiles([...dt.files].map(file => ({ file, path: file.name })));
+    });
+    $('files').addEventListener('click', e => {
+      if (!e.target.closest('.del')) return;
+      const id = +e.target.closest('.file').dataset.id;
+      state.files = state.files.filter(f => f.id !== id);
+      renderFiles(); recheck();
+    });
+    $('clearFiles').addEventListener('click', () => { state.files = []; setStatus(''); renderFiles(); recheck(); });
+    $('result').addEventListener('click', e => { if (e.target.id === 'saveXlsx') saveXlsx(); });
+  }
+
+  bind();
+  window.__hc = { state, runChecks, addFiles, whenDone: () => queue };
+})();
+</script>
+</body>
+</html>
